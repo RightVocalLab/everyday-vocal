@@ -51,7 +51,7 @@
   <table>
     <tr><th>구분</th><th>항목</th><th>수집 방법</th></tr>
     <tr><td><strong>필수</strong> (이메일 가입)</td><td>이메일, 비밀번호(암호화 저장), 닉네임</td><td>회원가입 시 직접 입력</td></tr>
-    <tr><td><strong>필수</strong> (소셜 가입)</td><td>카카오/네이버 식별자(고유 ID), 이메일, 프로필 닉네임</td><td>OAuth 인증 시 자동 수신</td></tr>
+    <tr><td><strong>필수</strong> (소셜 가입)</td><td>카카오/네이버/Apple 식별자(고유 ID), 이메일, 프로필 닉네임 (Apple 로그인은 '이메일 가리기'를 고르면 Apple이 만든 대리 이메일을 받으며, 이름은 회원이 공유한 경우에만 받습니다)</td><td>OAuth 인증 시 자동 수신</td></tr>
     <tr><td><strong>선택</strong></td><td>마케팅 수신 동의 여부</td><td>회원가입 시 체크박스</td></tr>
     <tr><td><strong>서비스 이용 중</strong></td><td>음성 데이터(음역대 측정(PVR)은 음정·강도 수치만 저장하고 원본 음성은 저장하지 않음 / 보컬 진단실은 이용자가 녹음·업로드한 음성 파일을 강사 피드백 제공을 위해 서버에 저장), 훈련 기록, 게시글, 댓글</td><td>서비스 이용 시 자동 수집</td></tr>
     <tr><td><strong>자동 생성</strong></td><td>접속 IP, 접속 시각, 기기 정보(브라우저), 쿠키</td><td>서비스 이용 시 자동 생성</td></tr>
@@ -88,6 +88,7 @@
     <tr><td><strong>ElevenLabs Inc.</strong></td><td>음성 합성(TTS) 서비스</td><td>미국</td></tr>
     <tr><td><strong>Kakao Corp.</strong></td><td>카카오 로그인 인증</td><td>대한민국</td></tr>
     <tr><td><strong>NAVER Corp.</strong></td><td>네이버 로그인 인증</td><td>대한민국</td></tr>
+    <tr><td><strong>Apple Inc.</strong></td><td>Apple 로그인 인증(아이폰 앱, 탈퇴 시 Apple 로그인 연결도 해제)</td><td>미국</td></tr>
     <tr><td><strong>GitHub Inc.</strong></td><td>웹 페이지(PWA) 호스팅</td><td>미국</td></tr>
   </table>
   <p style="margin-top:10px;font-size:13px;color:#64748b">위 수탁업체는 회사가 정한 위탁 계약 및 관련 법령에 따라 개인정보 보호 의무를 부담하며, 회사는 위탁업체의 개인정보 보호 활동을 정기적으로 점검합니다.</p>
