@@ -9257,6 +9257,7 @@ function _hwBackHandle(App){
     if(!App||typeof App.addListener!=='function') return;
     if(window.Capacitor.isNativePlatform&&!window.Capacitor.isNativePlatform()) return;
     App.addListener('backButton',function(){
+      if(document.getElementById('app-update-gate')){ try{ App.exitApp(); }catch(e){} return; }
       try{ _hwBackHandle(App); }catch(e){ console.warn('뒤로가기 처리 실패:', e); }
     });
   }catch(e){ console.warn('뒤로가기 등록 실패:', e); }
@@ -14683,12 +14684,58 @@ window.addEventListener('DOMContentLoaded',()=>{
   _applyMenuVis();
   buildTheoryList();
   setTimeout(updateElUI,300);
+  _checkAppUpdate();
   _loadStudentsFromStorage();
   /* Phase D: Firebase에서 최신 학생 데이터 동기화 (백그라운드, 비동기) */
   setTimeout(function(){ try{ _syncStudentsFromFirebase(); }catch(e){ console.warn('[students-sync] 호출 실패:', e); } }, 1500);
   _loadPianoSamples();
   /* v2: 앱 시작 시 인트로 자동 진행 (시작하기 버튼 없이) */
   setTimeout(_autoStartIntro, 100);
+});
+
+/* ══ 옛 버전 막기 (2026-12-26) ══
+   설치된 앱 버전이 기준(app-version.json의 min)보다 낮으면 업데이트 화면으로 덮음. 웹은 해당 없음.
+   기준은 저장소 app/app-version.json (원본 web-static/app/). 두 스토어에 새 버전이 실제로 공개된 뒤에만 올릴 것.
+   인터넷이 없거나 파일을 못 받으면 막지 않음 */
+const _APP_VER_URL='https://rightvocallab.github.io/everyday-vocal/app/app-version.json';
+const _STORE_URL={ios:'https://apps.apple.com/kr/app/id6846626168',android:'https://play.google.com/store/apps/details?id=com.rightvocallab.app'};
+var _updChecked=0;
+function _verLess(a,b){
+  var x=String(a).split('.'), y=String(b).split('.');
+  for(var i=0;i<3;i++){ var d=(parseInt(x[i],10)||0)-(parseInt(y[i],10)||0); if(d) return d<0; }
+  return false;
+}
+function _checkAppUpdate(){
+  try{
+    if(!_isNativeApp() || document.getElementById('app-update-gate')) return;
+    var plat=window.Capacitor.getPlatform(), App=window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
+    if(!_STORE_URL[plat] || !App || !App.getInfo) return;
+    _updChecked=Date.now();
+    Promise.all([App.getInfo(), fetch(_APP_VER_URL+'?t='+_updChecked,{cache:'no-store'}).then(function(r){ return r.json(); })]).then(function(v){
+      var min=v[1]&&v[1][plat]&&v[1][plat].min;
+      if(min && v[0] && v[0].version && _verLess(v[0].version,min)) _showUpdateGate(plat);
+    }).catch(function(){});
+  }catch(e){}
+}
+function _showUpdateGate(plat){
+  if(document.getElementById('app-update-gate')) return;
+  try{ cancelTTS(); }catch(e){}
+  try{ if(playing) stopEngine(); }catch(e){}
+  document.querySelectorAll('audio,video').forEach(function(m){ try{ m.pause(); }catch(e){} });
+  var g=document.createElement('div');
+  g.id='app-update-gate'; g.setAttribute('role','alertdialog'); g.setAttribute('aria-modal','true'); g.setAttribute('aria-labelledby','app-update-title');
+  g.style.cssText='position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:28px;background:linear-gradient(160deg,#fff7ed 0%,#ffedd5 60%,#fed7aa 100%);text-align:center;word-break:keep-all;touch-action:none';
+  g.innerHTML='<div style="width:100%;max-width:360px">'
+    +'<svg width="64" height="64" viewBox="0 0 48 48" fill="none" aria-hidden="true" style="margin-bottom:20px"><rect x="13" y="4" width="22" height="40" rx="5" stroke="#c2410c" stroke-width="2.5"/><path d="M24 14v15m0 0l-6-6m6 6l6-6" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 36h10" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round"/></svg>'
+    +'<div id="app-update-title" style="font-size:22px;font-weight:800;color:#7c2d12;line-height:1.4;margin-bottom:12px">새 버전으로 업데이트해 주세요</div>'
+    +'<div style="font-size:16px;color:#7c4a2d;line-height:1.65;margin-bottom:28px">지금 버전은 더 이상 쓸 수 없어요.<br>업데이트해도 쓰던 기록은 그대로 있어요.</div>'
+    +'<a href="'+_STORE_URL[plat]+'" style="display:block;padding:16px;border-radius:14px;background:#c2410c;color:#fff;font-size:17px;font-weight:700;text-decoration:none">'+(plat==='ios'?'앱스토어에서 업데이트':'플레이스토어에서 업데이트')+'</a>'
+    +'</div>';
+  document.body.appendChild(g);
+}
+document.addEventListener('visibilitychange',function(){
+  /* 앱을 켜 둔 채 다시 들어온 경우: 30분에 한 번, 훈련 중에는 끊지 않음 */
+  if(document.visibilityState==='visible' && Date.now()-_updChecked>1800000 && !(typeof playing!=='undefined'&&playing) && !(typeof isSeq!=='undefined'&&isSeq)) _checkAppUpdate();
 });
 
 /* v2: 인트로 자동 시작 (splash 제거됨) */
