@@ -9938,7 +9938,7 @@ setTimeout(()=>{box.style.animation='shake .3s ease';},10);
 }
 }
 
-var _WEB_VER='2.9.15';
+var _WEB_VER='2.9.16';
 function _showAppVersion(){
 try{
 var inner=document.querySelector('#scr-home .inner');
@@ -12168,10 +12168,71 @@ function _expandRepeatItems(students){
   return students;
 }
 
+/* ══ 학생 로그인 서버 확인 ══
+   비밀번호는 서버(studentLogin)만 확인하고, 앱은 본인 숙제와 로그인 열쇠만 받음.
+   학생 기기: STUDENTS_DB = 본인 1명 / 관리자: 전체(비밀번호 없음) */
+const _STUDENT_LOGIN_FN='https://asia-northeast3-everyday-vocal.cloudfunctions.net/studentLogin';
+const _STU_ADMIN_EMAIL='gunfree2@naver.com';
+var _stuKeyMem=null;   /* 로그인 유지를 안 켠 경우 앱을 끄면 사라짐 */
+function _stuGet(k){ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } }
+function _stuKey(){ return _stuKeyMem || _stuGet('ev_student_key'); }
+function _stuHasAll(){ return !!(STUDENTS_DB && STUDENTS_DB.length) && localStorage.getItem('ev_students_scope')==='all'; }
+function _stuIsAdminEmail(){
+  try{ var u=firebase.auth().currentUser; return !!(u && !u.isAnonymous && u.email && u.email.toLowerCase()===_STU_ADMIN_EMAIL); }catch(e){ return false; }
+}
+function _stuStore(list, ver, scope){
+  STUDENTS_DB=list.map(function(s){ return {name:s.name, homework:s.homework||[]}; }); /* 비밀번호는 저장하지 않음 */
+  _expandRepeatItems(STUDENTS_DB);
+  try{
+    localStorage.setItem('ev_students_db', JSON.stringify(STUDENTS_DB));
+    localStorage.setItem('ev_students_scope', scope);
+    if(ver!=null) localStorage.setItem(_STUDENTS_LS_VER_KEY, String(ver));
+  }catch(e){}
+  if(typeof _updateHwMenuSub==='function') _updateHwMenuSub();
+}
+function _stuForget(){
+  _stuKeyMem=null; STUDENTS_DB=[];
+  ['ev_student_key','ev_student_mig','ev_students_db','ev_students_scope',_STUDENTS_LS_VER_KEY].forEach(function(k){ try{ localStorage.removeItem(k); }catch(e){} });
+}
+function _stuCall(body){
+  var ac=(typeof AbortController!=='undefined')?new AbortController():null;
+  var t=setTimeout(function(){ if(ac) ac.abort(); },20000);
+  return fetch(_STUDENT_LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ac?ac.signal:undefined})
+    .then(function(r){ return r.json(); })
+    .then(function(j){ clearTimeout(t); if(!j||!j.ok){ var e=new Error((j&&j.code)||'SERVER'); e.code=(j&&j.code)||'SERVER'; e.minutes=j&&j.minutes; throw e; } return j; },
+          function(e){ clearTimeout(t); e.code='NETWORK'; throw e; });
+}
+function _stuApply(r, remember){
+  if(r.key){
+    var k={name:r.name,key:r.key};
+    _stuKeyMem=k;
+    try{ if(remember) localStorage.setItem('ev_student_key',JSON.stringify(k)); else localStorage.removeItem('ev_student_key'); }catch(e){}
+  }
+  try{ localStorage.removeItem('ev_student_mig'); }catch(e){}
+  _stuStore(r.students||[{name:r.name,homework:r.homework}], r.ver, r.students?'all':r.name);
+}
+/* 비밀번호가 바뀌었거나 열쇠가 끊긴 경우: 하던 훈련은 끊지 않고 알리기만, 다음 실행 때 로그인 화면 */
+function _stuNeedRelogin(){
+  _stuKeyMem=null;
+  ['ev_student_key','ev_student_mig','auto_student_name'].forEach(function(k){ try{ localStorage.removeItem(k); }catch(e){} });
+  if(typeof showToast==='function') showToast('학생 로그인이 만료됐어요. 로그아웃한 뒤 다시 로그인해 주세요.', 5000);
+}
 function _loadStudentsFromStorage(){
 try{
-const s=localStorage.getItem('ev_students_db');
-if(s){ STUDENTS_DB=JSON.parse(s); _expandRepeatItems(STUDENTS_DB); _updateHwMenuSub(); }
+const auto=localStorage.getItem('auto_student_name');
+const adminAuto=localStorage.getItem('admin_auto_login')==='1';
+if(!auto && !adminAuto){ _stuForget(); return; } /* 로그인 유지 안 한 기기에는 학생 정보를 남기지 않음 */
+let list=_stuGet('ev_students_db')||[];
+if(list.some(function(s){ return s && s.pw; })){ /* 옛 앱이 저장한 명단 */
+  const own=list.find(function(s){ return s.name===auto; });
+  if(own && own.pw && !_stuKey()) localStorage.setItem('ev_student_mig',JSON.stringify({name:own.name,pw:own.pw}));
+  const all=adminAuto || auto==='김동현';
+  if(!all) list=own?[own]:[];
+  localStorage.setItem('ev_students_scope', all?'all':(auto||''));
+  list.forEach(function(s){ delete s.pw; });
+  localStorage.setItem('ev_students_db',JSON.stringify(list));
+}
+STUDENTS_DB=list; _expandRepeatItems(STUDENTS_DB); _updateHwMenuSub();
 }catch(e){}
 }
 function _saveStudentsToStorage(){
@@ -12651,12 +12712,7 @@ async function _hwUploadConfirm(){
     });
     
     /* 3. 로컬 STUDENTS_DB 갱신 + localStorage 캐시 */
-    STUDENTS_DB = _hwUploadParsed.students.map(function(s){
-      return { name: s.name, pw: s.pw, homework: s.homework };
-    });
-    _expandRepeatItems(STUDENTS_DB); /* repeat > 1 자동 분리 */
-    localStorage.setItem('ev_students_db', JSON.stringify(STUDENTS_DB));
-    localStorage.setItem(_STUDENTS_LS_VER_KEY, String(newVer));
+    _stuStore(_hwUploadParsed.students, newVer, 'all');
     if(typeof _updateHwMenuSub === 'function') _updateHwMenuSub();
     
     /* 4. TTS 자동 생성은 다음 세션에서 Cloud Function 추가 예정 */
@@ -12747,8 +12803,25 @@ function _syncStudentsFromFirebase(){
       const remoteVer = parseInt(meta.schemaVersion, 10) || 0;
       const localVer = parseInt(localStorage.getItem(_STUDENTS_LS_VER_KEY) || '0', 10);
       
-      if(remoteVer > localVer || !STUDENTS_DB || !STUDENTS_DB.length){
-        /* Firebase가 더 새로움(또는 이 기기에 명단이 없음) → fetch */
+      const _adm=_stuIsAdminEmail(), _mig=_stuGet('ev_student_mig'), _key=_stuKey();
+      if(!_adm){
+        if(!_key && !_mig){
+          if(localStorage.getItem('auto_student_name')) _stuNeedRelogin();
+          return; /* 학생 로그인 안 한 기기: 받을 것 없음 */
+        }
+        if(_key && remoteVer <= localVer && STUDENTS_DB && STUDENTS_DB.length) return;
+        _stuCall(_key ? {name:_key.name,key:_key.key} : {name:_mig.name,pw:_mig.pw}).then(function(r){
+          _stuApply(r, !!localStorage.getItem('auto_student_name'));
+          try{ _hwAfterStudentsSync(); }catch(e){}
+        }).catch(function(e){
+          if(e.code==='RELOGIN' || e.code==='BAD_LOGIN') _stuNeedRelogin();
+          else console.warn('[students-sync] 서버 확인 실패 - 저장된 숙제 유지:', e.code);
+        });
+        return;
+      }
+      try{ localStorage.removeItem('ev_student_mig'); }catch(e){}
+      if(remoteVer > localVer || !_stuHasAll()){
+        /* 관리자 이메일: Firebase에서 전체를 직접 받음 */
         console.log('[students-sync] Firebase 버전이 더 새로움 (v' + remoteVer + ' > v' + localVer + ') - 동기화 시작');
         firebase.database().ref('students').once('value').then(function(s){
           const data = s.val();
@@ -12758,15 +12831,10 @@ function _syncStudentsFromFirebase(){
             const row = data[name] || {};
             newDb.push({
               name: name,
-              pw: row.pw || '',
               homework: row.homework || [],
             });
           });
-          STUDENTS_DB = newDb;
-          _expandRepeatItems(STUDENTS_DB); /* repeat > 1 자동 분리 */
-          localStorage.setItem('ev_students_db', JSON.stringify(STUDENTS_DB));
-          localStorage.setItem(_STUDENTS_LS_VER_KEY, String(remoteVer));
-          if(typeof _updateHwMenuSub === 'function') _updateHwMenuSub();
+          _stuStore(newDb, remoteVer, 'all');
           try{ _hwAfterStudentsSync(); }catch(e){}
           console.log('[students-sync] 동기화 완료: ' + newDb.length + '명');
         }).catch(function(e){
@@ -12795,13 +12863,13 @@ function _syncStudentsFromFirebase(){
   }
 }
 
-/* 명단이 아직 없는 기기(첫 실행): 서버에서 받을 때까지 최대 12초 기다린 뒤 cb(성공 여부) */
+/* 관리자 이메일 로그인용: 전체 명단을 서버에서 받을 때까지 최대 12초 기다린 뒤 cb(성공 여부) */
 var _stuLoginWaiting=false;
 function _hwWaitStudents(cb){
   var t0=Date.now();
   try{ _syncStudentsFromFirebase(); }catch(e){}
   (function chk(){
-    if(STUDENTS_DB && STUDENTS_DB.length){ cb(true); return; }
+    if(_stuHasAll()){ cb(true); return; }
     if(Date.now()-t0>12000){ cb(false); return; }
     setTimeout(chk,300);
   })();
@@ -12835,34 +12903,32 @@ const name = document.getElementById('student-name-input').value.trim();
 const pw = document.getElementById('student-pw-input').value.trim();
 if(!name){ document.getElementById('student-err').textContent='이름을 입력하세요.'; return; }
 if(!pw) { document.getElementById('student-err').textContent='비밀번호를 입력하세요.'; return; }
-if(!STUDENTS_DB || !STUDENTS_DB.length){
-  document.getElementById('student-err').textContent='학생 정보를 불러오는 중이에요. 잠시만 기다려 주세요.';
-  if(_stuLoginWaiting) return;
-  _stuLoginWaiting=true;
-  _hwWaitStudents(function(ok){
-    _stuLoginWaiting=false;
-    if(!document.getElementById('student-login-modal').classList.contains('open')) return;
-    if(ok) doStudentLogin();
-    else document.getElementById('student-err').textContent='학생 정보를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.';
-  });
-  return;
-}
-const student = STUDENTS_DB.find(s =>
-(s.name.normalize('NFC').replace(/\s/g,'')===name.normalize('NFC').replace(/\s/g,'')) && s.pw===pw
-);
-if(!student){
-document.getElementById('student-err').textContent = '이름 또는 비밀번호가 올바르지 않습니다.';
-document.getElementById('student-pw-input').value = '';
-return;
-}
-/* ✅ 로그인 상태 유지 체크박스 확인 → 저장 여부 결정 */
-const _remember = document.getElementById('student-remember-me')?.checked;
-if(_remember){
-  try { localStorage.setItem('auto_student_name', student.name); } catch(e){}
-} else {
-  try { localStorage.removeItem('auto_student_name'); } catch(e){}
-}
-_completeStudentLogin(student);
+const _err=document.getElementById('student-err');
+if(_stuLoginWaiting) return;
+_stuLoginWaiting=true;
+_err.textContent='확인하는 중이에요. 잠시만 기다려 주세요.';
+_stuCall({name:name,pw:pw}).then(function(r){
+  _stuLoginWaiting=false;
+  if(!document.getElementById('student-login-modal').classList.contains('open')) return; /* 기다리다 창을 닫음 */
+  /* 로그인 상태 유지 체크박스 → 저장 여부 결정 */
+  const _remember=!!document.getElementById('student-remember-me')?.checked;
+  try{ if(_remember) localStorage.setItem('auto_student_name', r.name); else localStorage.removeItem('auto_student_name'); }catch(e){}
+  _stuApply(r, _remember);
+  _err.textContent='';
+  _completeStudentLogin(STUDENTS_DB.find(function(s){ return s.name===r.name; }));
+  /* 로그인 전에 본인 이름으로 잰 음역대 기록을 서버에 올림 */
+  try{ _ptRetryDone=false; _ptRetryUnsynced(); }catch(e){}
+}).catch(function(e){
+  _stuLoginWaiting=false;
+  if(e.code==='BAD_LOGIN'){
+    _err.textContent='이름 또는 비밀번호가 올바르지 않습니다.';
+    document.getElementById('student-pw-input').value='';
+  } else if(e.code==='TOO_MANY'){
+    _err.textContent='여러 번 틀려서 잠시 막혔어요. '+(e.minutes||10)+'분 뒤에 다시 해 주세요.';
+  } else {
+    _err.textContent='서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.';
+  }
+});
 }
 
 /* 학생 로그인 실제 진행 (동의 완료 후 호출됨) */
@@ -12911,6 +12977,7 @@ curStudent = null;
 hwList = [];
 window._userType = null;
 try { localStorage.removeItem('auto_student_name'); } catch(e){}
+if(!_stuIsAdminEmail()) _stuForget();
 _updateHwMenuSub();
 buildHome(); /* v2: 메인 화면에서 훈련 설명 섹션 숨김 */
 if(typeof _updateUserBtn === 'function') _updateUserBtn();
@@ -15052,8 +15119,11 @@ function _isReservedNickname(normalized){
 async function _isNicknameTaken(normalized){
   if(!_fbDb || !normalized) return false;
   try {
-    const snap = await _fbDb.ref('nicknames/' + normalized).get();
-    return snap.exists();
+    const [snap, stu] = await Promise.all([
+      _fbDb.ref('nicknames/' + normalized).get(),
+      _stuCall({nick: normalized}).catch(function(){ return null; }),
+    ]);
+    return snap.exists() || !!(stu && stu.reserved);
   } catch(e) {
     console.warn('[닉네임 중복 조회 실패]', e);
     return false; /* 실패 시 통과 (가입 시점 트랜잭션이 최종 방어선) */
@@ -16188,7 +16258,7 @@ async function _onEmailAuthSuccess(user, provider){
       provider: _detectedProvider,
     };
     /* 3. 김동현 학생 모드 진입 (홈 화면으로 - 숙제 화면 X) */
-    if(!STUDENTS_DB || !STUDENTS_DB.length) await new Promise(function(r){ _hwWaitStudents(r); });
+    if(!_stuHasAll()) await new Promise(function(r){ _hwWaitStudents(r); });
     const _kdh = (typeof STUDENTS_DB !== 'undefined') ? (STUDENTS_DB || []).find(s => s.name === '김동현') : null;
     if(_kdh){
       /* ★ 자동 진입용 auto_student_name은 admin_auto_login 플래그 있을 때만 저장
